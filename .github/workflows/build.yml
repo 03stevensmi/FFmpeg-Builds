@@ -1,6 +1,9 @@
 name: Build & Release FFmpeg 8.0.4 (Linux64 Only)
 
 on:
+  push:
+    paths:
+      - '.github/workflows/build.yml'
   workflow_dispatch:
 
 permissions:
