@@ -1,22 +1,51 @@
-name: Build FFmpeg 8.0.4 Linux64
+name: Build & Release FFmpeg 8.0.4 (All Linux64 Variants)
 
 on:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [gpl, lgpl, gpl-shared, lgpl-shared]
     steps:
       - name: Clone FFmpeg-Builds
         run: git clone --depth 1 https://github.com .
 
-      - name: Build Docker Image and Compile FFmpeg 8.0.4
+      - name: Pin Exact n8.0.4 Release Tag
+        run: sed -i 's|BRANCH="release/8.0"|BRANCH="n8.0.4"|g' variants/defaults-8.0.sh || true
+
+      - name: Build Docker Image and Compile FFmpeg 8.0.4 (${{ matrix.variant }})
         run: |
-          ./makeimage.sh linux64 gpl 8.0
-          ./build.sh linux64 gpl 8.0
+          ./makeimage.sh linux64 ${{ matrix.variant }} 8.0
+          ./build.sh linux64 ${{ matrix.variant }} 8.0
 
       - name: Upload Built Archive
         uses: actions/upload-artifact@v4
         with:
-          name: ffmpeg-8.0.4-linux64-gpl
+          name: ffmpeg-8.0.4-linux64-${{ matrix.variant }}
           path: artifacts/*.tar.xz
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download All Built Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-files
+          merge-multiple: true
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ffmpeg-8.0.4-linux64
+          name: FFmpeg 8.0.4 Linux64 Pre-Built Binaries (Dec 1, 2026)
+          body: |
+            Pre-built Linux x64 binaries for **FFmpeg 8.0.4** (December 1, 2026 release), compiled via `BtbN/FFmpeg-Builds`.
+          files: release-files/*.tar.xz
