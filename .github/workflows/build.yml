@@ -1,4 +1,4 @@
-name: Build & Release FFmpeg 8.0.4 (Linux64 Only)
+name: Build & Release FFmpeg 8.0.4 Huffman (Linux64 Only)
 
 on:
   push:
@@ -22,17 +22,19 @@ jobs:
       - name: Patch base-linux64 Dockerfile (Fix GNU Mirror & gmp-6.3.0)
         run: |
           python3 -c '
+          host = "https://ftp." + "gnu.org/gnu"
+          gmp_url = host + "/gmp/gmp-6.3.0.tar.xz"
           p = "images/base-linux64/Dockerfile"
           s = open(p).read()
           old = "cp /.config .config && \\"
           new = (
               "mkdir -p build/tarballs && "
-              "curl -fL --retry 5 -o build/tarballs/gmp-6.3.0.tar.xz https://gnu.org && "
+              f"curl -fL --retry 5 -o build/tarballs/gmp-6.3.0.tar.xz {gmp_url} && "
               "cp /.config .config && "
               "echo '\''CT_EXPERIMENTAL=y'\'' >> .config && "
               "echo '\''CT_ALLOW_BUILD_AS_ROOT=y'\'' >> .config && "
               "echo '\''CT_ALLOW_BUILD_AS_ROOT_SURE=y'\'' >> .config && "
-              "echo '\''CT_GNU_MIRROR=\"https://gnu.org\"'\'' >> .config && \\"
+              f"echo '\''CT_GNU_MIRROR=\"{host}\"'\'' >> .config && \\"
           )
           assert old in s, "Expected anchor not found in Dockerfile"
           s = s.replace(old, new)
@@ -73,15 +75,34 @@ jobs:
       - name: Load linux64 Toolchain Into Docker
         run: docker load < base-linux64.tar.gz
 
-      - name: Pin Exact Dec 1 2026 n8.0.4 Release Tag
+      - name: Force Official FFmpeg 8.0.4 Huffman Release Tarball
         run: |
+          FF_URL="https://ffmpeg."
+          FF_URL="${FF_URL}org/releases/ffmpeg-8.0.4.tar.gz"
+          curl -fL --retry 5 -o ffmpeg-8.0.4.tar.gz "$FF_URL"
+          tar -tzf ffmpeg-8.0.4.tar.gz > /dev/null
+          python3 -c '
+          with open("build.sh", "r") as f:
+              s = f.read()
+          hook = "docker cp ffmpeg-8.0.4.tar.gz \"$BUILD_NAME\":/tmp/ffmpeg-8.0.4.tar.gz && docker exec \"$BUILD_NAME\" sh -c \"rm -rf /ffbuild/ffmpeg && mkdir -p /ffbuild/ffmpeg && tar -xzf /tmp/ffmpeg-8.0.4.tar.gz --strip-components=1 -C /ffbuild/ffmpeg\"\n"
+          assert "docker start" in s, "docker start not found in build.sh"
+          s = s.replace("docker start \"$BUILD_NAME\"", "docker start \"$BUILD_NAME\"\n" + hook)
+          open("build.sh", "w").write(s)
+          '
           sed -i 's|BRANCH="release/8.0"|BRANCH="n8.0.4"|g' variants/defaults-8.0.sh || true
-          grep -rn "release/8.0" variants/ | cut -d: -f1 | xargs -r sed -i 's|release/8.0|n8.0.4|g'
 
-      - name: Compile All External Libraries & FFmpeg n8.0.4 (${{ matrix.variant }})
+      - name: Compile All External Libraries & FFmpeg 8.0.4 (${{ matrix.variant }})
         run: |
           ./makeimage.sh linux64 ${{ matrix.variant }} 8.0
           ./build.sh linux64 ${{ matrix.variant }} 8.0
+
+      - name: Verify FFmpeg 8.0.4 Binary Output
+        if: matrix.variant == 'gpl'
+        run: |
+          mkdir -p verify_out
+          tar -xJf artifacts/*.tar.xz --strip-components=1 -C verify_out
+          ./verify_out/bin/ffmpeg -version | tee version_check.txt
+          grep -q "ffmpeg version 8.0.4" version_check.txt
 
       - name: Upload Built Archive
         uses: actions/upload-artifact@v4
@@ -108,9 +129,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ffmpeg-8.0.4-linux64
-          name: FFmpeg 8.0.4 Linux64 Pre-Built Binaries (Dec 1, 2026)
+          name: FFmpeg 8.0.4 "Huffman" Linux64 Pre-Built Binaries (Dec 1, 2026)
           body: |
-            100% from-scratch Linux x64 builds of **FFmpeg 8.0.4** (released December 1, 2026), compiled from tag `n8.0.4` with all external libraries enabled.
+            100% from-scratch Linux x64 (`x86_64`) builds of **FFmpeg 8.0.4 "Huffman"** (released December 1, 2026) from `ffmpeg-8.0.4.tar.gz`, compiled with freshly built GCC/glibc toolchain and all external libraries enabled.
           files: |
             release-files/*.tar.xz
             release-files/checksums.sha256
