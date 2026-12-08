@@ -1,0 +1,22 @@
+name: Build FFmpeg 8.0.4 Linux64
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clone FFmpeg-Builds
+        run: git clone --depth 1 https://github.com .
+
+      - name: Build Docker Image and Compile FFmpeg 8.0.4
+        run: |
+          ./makeimage.sh linux64 gpl 8.0
+          ./build.sh linux64 gpl 8.0
+
+      - name: Upload Built Archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-8.0.4-linux64-gpl
+          path: artifacts/*.tar.xz
